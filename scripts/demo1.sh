@@ -159,22 +159,20 @@ ensure_db_secret() {
     | kubectl apply -f -
 }
 
-# Render a throwaway kustomize overlay that points the api image at ECR.
-# Avoids mutating the checked-in kustomization.yaml and needs no `kustomize`
-# binary — `kubectl apply -k` resolves the relative base.
-render_image_overlay() {
-  local overlay_dir="$1" base_rel
-  base_rel="$(realpath --relative-to="${overlay_dir}" "${MANIFEST_DIR}")"
-  cat > "${overlay_dir}/kustomization.yaml" <<EOF
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources:
-  - ${base_rel}
-images:
-  - name: ${IMAGE_PLACEHOLDER}
-    newName: ${ECR_REGISTRY}/${ECR_REPO_DEMO1_API}
-    newTag: ${IMAGE_TAG}
-EOF
+# Pin the resolved ECR image into the CHECKED-IN kustomization.yaml (in
+# place, idempotent). Deliberate: during the talk the presenter runs
+# `kubectl apply -k manifests/demo1/` verbatim, edits these files live, and
+# re-applies — the checked-in kustomization must therefore reference the
+# real image, not a placeholder. Leaves the file locally modified with the
+# account-specific registry; that is expected on a demo box.
+ensure_image_pin() {
+  local kfile="${MANIFEST_DIR}/kustomization.yaml"
+  if grep -q "newName:" "${kfile}"; then
+    sed -i "s|newName: .*|newName: ${ECR_REGISTRY}/${ECR_REPO_DEMO1_API}|" "${kfile}"
+  else
+    sed -i "s|- name: ${IMAGE_PLACEHOLDER}|- name: ${IMAGE_PLACEHOLDER}\n    newName: ${ECR_REGISTRY}/${ECR_REPO_DEMO1_API}|" "${kfile}"
+  fi
+  log_info "pinned api image in kustomization.yaml: ${ECR_REGISTRY}/${ECR_REPO_DEMO1_API}:${IMAGE_TAG}"
 }
 
 cmd_up() {
@@ -183,14 +181,10 @@ cmd_up() {
 
   ensure_db_secret
 
-  local overlay_dir
-  overlay_dir="$(mktemp -d)"
-  # shellcheck disable=SC2064 — expand overlay_dir now, keep the INT trap.
-  trap "rm -rf '${overlay_dir}'" EXIT
-  render_image_overlay "${overlay_dir}"
+  ensure_image_pin
 
   log_info "applying Demo 1 manifests (api image: ${IMAGE_URI})"
-  kubectl apply -k "${overlay_dir}"
+  kubectl apply -k "${MANIFEST_DIR}"
 
   wait_all_ready
 
