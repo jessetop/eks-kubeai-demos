@@ -124,7 +124,13 @@ render_manifests() {
 }
 
 alb_hostname() {
-  kube_ingress_host "${NAMESPACE}" demo2-inference
+  # demo2-inference and demo2-chat share one ALB (group.name: demo2), but the
+  # LB controller sometimes stamps the hostname on only one member ingress —
+  # try both.
+  local host
+  host="$(kube_ingress_host "${NAMESPACE}" demo2-inference)"
+  [[ -n "${host}" ]] || host="$(kube_ingress_host "${NAMESPACE}" demo2-chat)"
+  printf '%s' "${host}"
 }
 
 # Find the target group the LB controller created for the model-server
@@ -332,7 +338,7 @@ cmd_scale_up() {
 send_hello_completion() {
   local host payload
   host="$(alb_hostname)"
-  [[ -n "${host}" ]] || { log_error "no ALB hostname on ingress demo2-inference"; return 1; }
+  [[ -n "${host}" ]] || { log_error "no ALB hostname on demo2-inference or demo2-chat ingress"; return 1; }
   payload='{"model":"qwen2.5-1.5b-instruct","messages":[{"role":"user","content":"Say hello to the audience in one short sentence."}],"stream":false,"max_tokens":48}'
   # Retry: the pod can be Ready slightly before the ALB target flips healthy.
   retry 6 10 -- curl -fsS -m 120 \
