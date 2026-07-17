@@ -192,7 +192,9 @@ ensure_karpenter_node_role() {
     --principal-arn "${role_arn}" >/dev/null 2>&1; then
     log_info "EKS access entry for ${role} already exists"
   else
-    aws eks create-access-entry \
+    # retry: a freshly created IAM role can take ~10-60s to propagate;
+    # CreateAccessEntry rejects it with "invalid principal" until then.
+    retry 6 15 -- aws eks create-access-entry \
       --cluster-name "${CLUSTER_NAME}" --region "${AWS_REGION}" \
       --principal-arn "${role_arn}" \
       --type EC2_LINUX 1>&2
