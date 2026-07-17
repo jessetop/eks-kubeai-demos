@@ -1,0 +1,39 @@
+---
+# Helm values for Karpenter v1 (chart: oci://public.ecr.aws/karpenter/karpenter).
+# Installed by scripts/addons.sh with:
+#   helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter \
+#     --version $KARPENTER_VERSION -n karpenter \
+#     -f manifests/addons/karpenter-values.yaml \
+#     --set settings.clusterName=$CLUSTER_NAME --wait
+#
+# IRSA: the karpenter service account is created by addons.sh (eksctl create
+# iamserviceaccount, bound to KarpenterControllerPolicy-<cluster>) before the
+# chart installs. The inference EC2NodeClass/NodePool live in
+# manifests/demo2/autoscaler/ and select subnets + security groups by the
+# karpenter.sh/discovery=kubeai-demo tag that addons.sh applies.
+
+replicas: 1
+
+serviceAccount:
+  create: false
+  name: karpenter
+
+# Karpenter must run on the static system node group — it cannot schedule
+# onto capacity it has not provisioned yet.
+nodeSelector:
+  role: system
+
+controller:
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+
+settings:
+  # Overridden by addons.sh via --set settings.clusterName=$CLUSTER_NAME.
+  clusterName: kubeai-demo
+  # No SQS interruption queue in Phase 1 — spot interruptions are handled by
+  # the NodePool's on-demand fallback and Kubernetes rescheduling.
+  interruptionQueue: ""

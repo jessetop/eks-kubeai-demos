@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Demo 1 — three-tier message board (nginx frontend, FastAPI API, Postgres).
+# Deployed live with:  kubectl apply -k manifests/demo1/
+namespace: demo1
+
+commonLabels:
+  kubeai-demo: "true"
+
+resources:
+  - frontend/configmap-index-html.yaml
+  - frontend/deployment.yaml
+  - frontend/service.yaml
+  - api/deployment.yaml
+  - api/service.yaml
+  - postgres/statefulset.yaml
+  - postgres/service.yaml
+  - postgres/configmap-init.yaml
+  - ingress.yaml
+
+# scripts/demo1.sh up overrides this transformer with the real ECR registry
+# ($ECR_REGISTRY/kubeai-demo/demo1-api:$IMAGE_TAG) via a generated overlay.
+images:
+  - name: kubeai-demo/demo1-api
+    newTag: v1

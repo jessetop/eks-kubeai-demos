@@ -1,0 +1,18 @@
+# Service fronts ONLY the ttft-observer sidecar (:8080). llama-server (:8000)
+# is reachable exclusively in-pod via the sidecar proxy (design §3.4).
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-server
+  labels:
+    app: model-server
+    demo: demo2
+spec:
+  type: ClusterIP
+  selector:
+    app: model-server
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8080
+      targetPort: 8080

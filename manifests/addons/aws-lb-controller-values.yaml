@@ -1,0 +1,38 @@
+---
+# Helm values for the AWS Load Balancer Controller (chart: eks/aws-load-balancer-controller).
+# Installed by scripts/addons.sh with:
+#   helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-controller \
+#     -n kube-system -f manifests/addons/aws-lb-controller-values.yaml \
+#     --set clusterName=$CLUSTER_NAME --set region=$AWS_REGION --set vpcId=<vpc> --wait
+#
+# clusterName/region/vpcId below are placeholders; addons.sh always overrides
+# them via --set from scripts/config.sh (single source of truth, AC 16.3).
+
+clusterName: kubeai-demo
+region: us-west-2
+
+# The IRSA service account is created by addons.sh (eksctl create
+# iamserviceaccount) before this chart installs — do not recreate it.
+serviceAccount:
+  create: false
+  name: aws-load-balancer-controller
+
+replicaCount: 2
+
+# Keep the controller on the system node group, never on inference nodes.
+nodeSelector:
+  role: system
+
+# Stamped onto every ALB / target group / SG the controller creates, so
+# teardown's tag-scoped sweep can find them (AC 15.2).
+defaultTags:
+  kubeai-demo: "true"
+  env: kubeai-demo
+  managed-by: scripts
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi

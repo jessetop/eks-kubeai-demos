@@ -1,0 +1,31 @@
+# Karpenter v1 EC2NodeClass for Demo 2 inference nodes (design §3.7).
+# Cluster-scoped resource: the demo2 kustomization strips the namespace the
+# kustomize namespace transformer would otherwise add (see kustomization.yaml).
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: inference
+spec:
+  # Standard (non-NVIDIA) Bottlerocket: Karpenter default, fast boot, no GPU
+  # driver init on these CPU-only nodes.
+  amiFamily: Bottlerocket
+  amiSelectorTerms:
+    - alias: bottlerocket@latest
+  # Node instance role created by addons.sh (Karpenter install step).
+  role: KarpenterNodeRole-kubeai-demo
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: kubeai-demo
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: kubeai-demo
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 40Gi
+        volumeType: gp3
+        deleteOnTermination: true
+  tags:
+    kubeai-demo: "true"
+    demo: demo2
+    karpenter.sh/discovery: kubeai-demo

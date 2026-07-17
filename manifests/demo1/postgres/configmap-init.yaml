@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  labels:
+    kubeai-demo: "true"
+    demo: demo1
+    app: postgres
+data:
+  # Runs on first initdb only (docker-entrypoint-initdb.d); idempotent regardless.
+  001-create-messages.sql: |
+    CREATE TABLE IF NOT EXISTS messages (
+      id         serial PRIMARY KEY,
+      body       text NOT NULL,
+      created_at timestamptz DEFAULT now()
+    );

@@ -1,0 +1,158 @@
+# Model_Server Deployment (design §3.3): weight-streamer init container +
+# llama-server main container + ttft-observer sidecar.
+#
+# Placeholder substitution mechanism (documented decision):
+#   demo2.sh renders `kubectl kustomize manifests/demo2` and pipes the output
+#   through `sed` to replace:
+#     - MODEL_BUCKET_PLACEHOLDER      -> $MODEL_BUCKET   (init container S3 URL)
+#     - ECR_REGISTRY_PLACEHOLDER/...  -> $ECR_REGISTRY/$ECR_REPO_TTFT:$IMAGE_TAG
+#                                        (via the kustomize images transformer's
+#                                        pinned newName/newTag, see kustomization.yaml)
+#     - IRSA_ROLE_ARN_PLACEHOLDER     -> IRSA role ARN   (serviceaccount-irsa.yaml)
+#   before `kubectl apply -f -`. sed-on-rendered-output was chosen over
+#   `envsubst` (which would clobber unrelated `$` tokens in other manifests,
+#   e.g. the chat-ui SPA source) and over `kustomize edit set image` (which
+#   mutates checked-in files and breaks concurrent/clean checkouts).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-server
+  labels:
+    app: model-server
+    demo: demo2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-server
+  template:
+    metadata:
+      labels:
+        app: model-server
+        demo: demo2
+    spec:
+      # IRSA-bound SA; only the init container needs S3 (read-only).
+      serviceAccountName: model-server
+      nodeSelector:
+        role: inference-worker
+      tolerations:
+        - key: demo/inference
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      initContainers:
+        # Streams the ~986 MiB GGUF from S3 into the memory-backed emptyDir.
+        - name: weight-streamer
+          image: peakcom/s5cmd:v2.2.2
+          command: ["/s5cmd"]
+          args:
+            - cp
+            - --concurrency
+            - "32"
+            - s3://MODEL_BUCKET_PLACEHOLDER/models/qwen2.5-1.5b-instruct-Q4_K_M/qwen2.5-1.5b-instruct-q4_k_m.gguf
+            - /models/
+          resources:
+            requests:
+              cpu: "2"
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              # tmpfs pages written to the memory-backed /models volume count
+              # against this container's cgroup — the limit must exceed the
+              # ~1.1 GiB GGUF or the copy fails with ENOSPC.
+              memory: 2Gi
+          volumeMounts:
+            - name: models
+              mountPath: /models
+      containers:
+        # Pinned tag: server-b5350 verified present on ghcr.io/ggml-org 2026-07-16
+        # (the ggerganov/ mirror does not carry per-build tags). Never use bare :server.
+        - name: llama-server
+          image: ghcr.io/ggml-org/llama.cpp:server-b5350
+          # No `command:` — rely on the image's llama-server entrypoint.
+          args:
+            - --model
+            - /models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+            - --alias
+            - qwen2.5-1.5b-instruct
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+            - --ctx-size
+            - "4096"
+            - --threads
+            - "8"
+            - --threads-batch
+            - "8"
+            - --batch-size
+            - "512"
+            - --parallel
+            - "1"
+            - --chat-template
+            - chatml
+          env:
+            - name: LLAMA_CACHE
+              value: /models
+          ports:
+            - name: http-openai
+              containerPort: 8000
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "6"
+              memory: 4Gi
+            limits:
+              cpu: "8"
+              memory: 6Gi
+          # /health returns 200 once the model is loaded.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 24 # 120 s max startup (WEIGHT_LOAD_TIMEOUT)
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 120 # = WEIGHT_LOAD_TIMEOUT (AC 5.6)
+            periodSeconds: 30
+            failureThreshold: 3
+          volumeMounts:
+            - name: models
+              mountPath: /models
+        # Reverse proxy on :8080 -> llama-server :8000; measures TTFT/tok-s,
+        # serves /stats and /healthz. Image name is rewritten by the kustomize
+        # images transformer (kustomization.yaml) + demo2.sh ECR substitution.
+        - name: ttft-observer
+          image: ttft-observer
+          ports:
+            - name: http-observer
+              containerPort: 8080
+              protocol: TCP
+          # /healthz is 200 iff llama-server /health was 200 within the last
+          # 5 s — gating pod readiness on it keeps the ALB target registration
+          # aligned with actual serving readiness.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+      volumes:
+        # Memory-backed: weights are streamed into RAM, never onto EBS (AC 9.2).
+        - name: models
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi

@@ -1,0 +1,77 @@
+{
+  "widgets": [
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 0,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "EKS cluster node count",
+        "region": "${AWS_REGION}",
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60,
+        "stat": "Average",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "cluster_node_count",
+            "ClusterName",
+            "${CLUSTER_NAME}",
+            { "label": "nodes" }
+          ]
+        ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 0,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "model-server pod CPU utilization (namespace demo2)",
+        "region": "${AWS_REGION}",
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60,
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights, ClusterName, Namespace, PodName} MetricName=\"pod_cpu_utilization\" ClusterName=\"${CLUSTER_NAME}\" Namespace=\"demo2\"', 'Average', 60)",
+              "id": "podcpu",
+              "region": "${AWS_REGION}"
+            }
+          ]
+        ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 0,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "ALB request count (demo2)",
+        "region": "${AWS_REGION}",
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60,
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{AWS/ApplicationELB, LoadBalancer} MetricName=\"RequestCount\" demo2', 'Sum', 60)",
+              "id": "albreq",
+              "region": "${AWS_REGION}"
+            }
+          ]
+        ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    }
+  ]
+}

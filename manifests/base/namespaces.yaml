@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo1
+  labels:
+    kubeai-demo: "true"
+    demo: demo1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo2
+  labels:
+    kubeai-demo: "true"
+    demo: demo2

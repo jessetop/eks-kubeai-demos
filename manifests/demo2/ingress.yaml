@@ -1,0 +1,85 @@
+# Demo 2 ALB Ingresses (design §3.5). Two Ingress objects share ONE ALB via
+# group.name=demo2, so the audience sees a single URL, path-routed:
+#   /v1, /healthz, /stats -> model-server:8080 (ttft-observer sidecar)
+#   /                     -> chat-ui:80
+# Split into two Ingresses (not one) so the healthcheck-path annotation can
+# differ per target group: the model-server TG health-checks /healthz (the
+# sidecar's aggregated health) while the chat-ui TG health-checks / — a single
+# Ingress would force /healthz onto the chat-ui nginx TG and mark it unhealthy.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: demo2-inference
+  labels:
+    demo: demo2
+  annotations:
+    alb.ingress.kubernetes.io/group.name: demo2
+    alb.ingress.kubernetes.io/group.order: "10" # specific paths before catch-all
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "10"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+    # Streaming chat completions can run 30-60 s; ALB default 60 s idle
+    # timeout would kill them (design §3.5).
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=900
+    alb.ingress.kubernetes.io/tags: kubeai-demo=true,demo=demo2
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: model-server
+                port:
+                  number: 8080
+          - path: /healthz
+            pathType: Prefix
+            backend:
+              service:
+                name: model-server
+                port:
+                  number: 8080
+          - path: /stats
+            pathType: Prefix
+            backend:
+              service:
+                name: model-server
+                port:
+                  number: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: demo2-chat
+  labels:
+    demo: demo2
+  annotations:
+    alb.ingress.kubernetes.io/group.name: demo2
+    alb.ingress.kubernetes.io/group.order: "20"
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "10"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=900
+    alb.ingress.kubernetes.io/tags: kubeai-demo=true,demo=demo2
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: chat-ui
+                port:
+                  number: 80

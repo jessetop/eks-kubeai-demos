@@ -1,0 +1,31 @@
+# Demo 2 kustomize root (design §Manifest layout).
+# Applied by demo2.sh as:
+#   kubectl kustomize manifests/demo2 | sed <placeholder substitution> | kubectl apply -f -
+# (see model-server/deployment.yaml header for the substitution contract).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: demo2
+
+commonLabels:
+  kubeai-demo: "true"
+
+resources:
+  - model-server/deployment.yaml
+  - model-server/service.yaml
+  - model-server/serviceaccount-irsa.yaml
+  - chat-ui/deployment.yaml
+  - chat-ui/configmap-spa.yaml
+  - chat-ui/service.yaml
+  - ingress.yaml
+# NOTE: autoscaler/{ec2nodeclass,nodepool}.yaml are cluster-scoped Karpenter CRs
+# applied directly by addons.sh (kubectl apply -f manifests/demo2/autoscaler/),
+# not through this kustomization — kustomize would stamp namespace onto them.
+
+# Images transformer rewrites the ttft-observer sidecar image. The registry
+# host is a placeholder replaced by demo2.sh at render time with
+# $ECR_REGISTRY/$ECR_REPO_TTFT:$IMAGE_TAG (defaults kubeai-demo/ttft-observer:v1).
+images:
+  - name: ttft-observer
+    newName: ECR_REGISTRY_PLACEHOLDER/kubeai-demo/ttft-observer
+    newTag: v1

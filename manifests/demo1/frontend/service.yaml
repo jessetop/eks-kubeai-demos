@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    kubeai-demo: "true"
+    demo: demo1
+    app: frontend
+  annotations:
+    # Frontend target group health check (the API TG uses /api/healthz — see api/service.yaml).
+    alb.ingress.kubernetes.io/healthcheck-path: /
+spec:
+  type: ClusterIP
+  selector:
+    demo: demo1
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

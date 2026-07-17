@@ -1,0 +1,178 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-index-html
+  labels:
+    kubeai-demo: "true"
+    demo: demo1
+    app: frontend
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>EKS Demo 1 — Message Board</title>
+      <style>
+        :root {
+          --bg: #0f172a;
+          --card: #1e293b;
+          --accent: #38bdf8;
+          --text: #f1f5f9;
+          --muted: #94a3b8;
+          --err: #f87171;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+          background: var(--bg);
+          color: var(--text);
+          font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+          font-size: 20px;
+          display: flex;
+          justify-content: center;
+          padding: 3rem 1rem;
+          min-height: 100vh;
+        }
+        main { width: 100%; max-width: 760px; }
+        h1 {
+          font-size: 2.2rem;
+          margin-bottom: 0.4rem;
+          color: var(--accent);
+        }
+        p.tagline { color: var(--muted); margin-bottom: 2rem; }
+        form {
+          display: flex;
+          gap: 0.75rem;
+          margin-bottom: 2rem;
+        }
+        input[type="text"] {
+          flex: 1;
+          padding: 0.9rem 1rem;
+          font-size: 1.1rem;
+          border: 2px solid var(--card);
+          border-radius: 10px;
+          background: var(--card);
+          color: var(--text);
+          outline: none;
+        }
+        input[type="text"]:focus { border-color: var(--accent); }
+        button {
+          padding: 0.9rem 1.6rem;
+          font-size: 1.1rem;
+          font-weight: 700;
+          border: none;
+          border-radius: 10px;
+          background: var(--accent);
+          color: #082f49;
+          cursor: pointer;
+        }
+        button:disabled { opacity: 0.5; cursor: wait; }
+        #error {
+          display: none;
+          background: rgba(248, 113, 113, 0.15);
+          border: 1px solid var(--err);
+          color: var(--err);
+          border-radius: 10px;
+          padding: 0.8rem 1rem;
+          margin-bottom: 1.5rem;
+        }
+        ul#messages { list-style: none; }
+        ul#messages li {
+          background: var(--card);
+          border-radius: 12px;
+          padding: 1rem 1.2rem;
+          margin-bottom: 0.8rem;
+          display: flex;
+          justify-content: space-between;
+          gap: 1rem;
+          align-items: baseline;
+        }
+        ul#messages li .body { word-break: break-word; }
+        ul#messages li .meta {
+          color: var(--muted);
+          font-size: 0.8rem;
+          white-space: nowrap;
+        }
+        #empty { color: var(--muted); text-align: center; padding: 2rem 0; }
+      </style>
+    </head>
+    <body>
+      <main>
+        <h1>Message Board on EKS</h1>
+        <p class="tagline">nginx&nbsp;&rarr;&nbsp;FastAPI&nbsp;&rarr;&nbsp;Postgres (PVC-backed) &mdash; deployed with <code>kubectl apply -k</code></p>
+        <form id="form">
+          <input id="input" type="text" placeholder="Write a message for the audience…"
+                 maxlength="4096" autocomplete="off" required>
+          <button id="submit" type="submit">Post</button>
+        </form>
+        <div id="error"></div>
+        <ul id="messages"></ul>
+        <div id="empty" hidden>No messages yet — be the first.</div>
+      </main>
+      <script>
+        const form = document.getElementById('form');
+        const input = document.getElementById('input');
+        const submit = document.getElementById('submit');
+        const list = document.getElementById('messages');
+        const empty = document.getElementById('empty');
+        const errorBox = document.getElementById('error');
+
+        function showError(msg) {
+          errorBox.textContent = msg;
+          errorBox.style.display = 'block';
+        }
+        function clearError() {
+          errorBox.textContent = '';
+          errorBox.style.display = 'none';
+        }
+
+        function render(messages) {
+          list.replaceChildren();
+          empty.hidden = messages.length !== 0;
+          for (const m of messages) {
+            const li = document.createElement('li');
+            const body = document.createElement('span');
+            body.className = 'body';
+            body.textContent = m.body;           // textContent: no HTML injection
+            const meta = document.createElement('span');
+            meta.className = 'meta';
+            meta.textContent = '#' + m.id + ' · ' + new Date(m.created_at).toLocaleTimeString();
+            li.append(body, meta);
+            list.appendChild(li);
+          }
+        }
+
+        async function refresh() {
+          const res = await fetch('/api/messages');
+          if (!res.ok) throw new Error('GET /api/messages returned ' + res.status);
+          render(await res.json());
+        }
+
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const body = input.value.trim();
+          if (!body) return;
+          submit.disabled = true;
+          clearError();
+          try {
+            const res = await fetch('/api/messages', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ body })
+            });
+            if (!res.ok) throw new Error('POST /api/messages returned ' + res.status);
+            input.value = '';
+            await refresh();          // read the value back through the API (AC 2.5)
+          } catch (err) {
+            showError(err.message);
+          } finally {
+            submit.disabled = false;
+            input.focus();
+          }
+        });
+
+        refresh().catch((err) => showError(err.message));
+      </script>
+    </body>
+    </html>

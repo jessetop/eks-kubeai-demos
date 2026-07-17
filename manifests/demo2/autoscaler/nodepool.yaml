@@ -1,0 +1,42 @@
+# Karpenter v1 NodePool for Demo 2 inference nodes (design §3.7).
+# Cluster-scoped resource: the demo2 kustomization strips the namespace the
+# kustomize namespace transformer would otherwise add (see kustomization.yaml).
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: inference
+spec:
+  template:
+    metadata:
+      labels:
+        # Model_Server's nodeSelector targets this label; nothing else does.
+        role: inference-worker
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: inference
+      # Keep unrelated workloads off inference-earmarked capacity.
+      taints:
+        - key: demo/inference
+          value: "true"
+          effect: NoSchedule
+      requirements:
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values: [c7i.xlarge, c7i.2xlarge, c6i.2xlarge, m7i.2xlarge]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: [spot, on-demand] # spot first, on-demand fallback
+        - key: kubernetes.io/arch
+          operator: In
+          values: [amd64]
+      # Safety valve if the presenter forgets teardown.
+      expireAfter: 24h
+  limits:
+    cpu: "32" # cluster-wide cap (~4x c7i.2xlarge worst case)
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    # Scale-to-zero window (config.sh CONSOLIDATION_AFTER=60s). Keep in sync:
+    # demo2.sh scale-zero derives its node-drain timeout from this value.
+    consolidateAfter: 60s

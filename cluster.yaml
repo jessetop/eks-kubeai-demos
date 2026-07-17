@@ -1,0 +1,66 @@
+---
+# cluster.yaml — eksctl ClusterConfig for the KubeAI demo cluster.
+#
+# Consumed by: scripts/cluster.sh up   (eksctl create cluster -f cluster.yaml)
+# Deleted by:  scripts/cluster.sh down / scripts/teardown.sh --all
+#
+# Karpenter + AWS Load Balancer Controller are installed AFTER cluster
+# creation by scripts/addons.sh (they need IRSA that is easier to bind
+# post-cluster). Inference capacity is Karpenter-managed only — there is no
+# static inference node group here (that is what makes scale-to-zero visible).
+#
+# NOTE on Karpenter discovery: the karpenter.sh/discovery=kubeai-demo tag on
+# the private VPC subnets and the cluster security group is applied by
+# scripts/addons.sh (step "tag subnets and cluster SG for Karpenter
+# discovery") — eksctl has no first-class knob for tagging only those
+# resources from this file.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: kubeai-demo
+  region: us-west-2
+  version: "1.34"
+  tags:
+    kubeai-demo: "true"
+    env: kubeai-demo
+    demo: shared
+    managed-by: scripts
+
+# Two AZs: enough for the ALB (needs >=2 subnets in >=2 AZs), cheaper than 3.
+availabilityZones: [us-west-2a, us-west-2b]
+
+iam:
+  withOIDC: true
+
+# Let eksctl create pod-identity/IRSA roles for add-ons that need AWS access
+# (aws-ebs-csi-driver, amazon-cloudwatch-observability).
+addonsConfig:
+  autoApplyPodIdentityAssociations: true
+
+managedNodeGroups:
+  - name: system
+    instanceType: m6i.large
+    desiredCapacity: 2
+    minSize: 2
+    maxSize: 4
+    volumeSize: 40
+    privateNetworking: true
+    labels:
+      role: system
+    tags:
+      kubeai-demo: "true"
+      env: kubeai-demo
+      demo: shared
+      managed-by: scripts
+
+# Installed serially by eksctl; addons.sh verifies each is ACTIVE before
+# installing the Helm-based controllers (design §Shared Infrastructure).
+addons:
+  - name: vpc-cni
+  - name: coredns
+  - name: kube-proxy
+  - name: aws-ebs-csi-driver
+  - name: metrics-server
+  - name: eks-pod-identity-agent   # required by autoApplyPodIdentityAssociations
+  - name: amazon-cloudwatch-observability
