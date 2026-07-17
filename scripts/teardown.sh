@@ -242,6 +242,34 @@ delete_cluster() {
     --disable-nodegroup-eviction --wait
 }
 
+# Two things live in the cluster VPC that the eksctl CFN stack does not own
+# and that block VPC deletion if left behind: the S3 gateway endpoint created
+# by addons.sh, and security groups the AWS Load Balancer Controller creates
+# (k8s-*) that can outlive their ALBs. Idempotent.
+delete_oob_vpc_dependencies() {
+  local vpc_id eps sg
+  vpc_id="$(aws ec2 describe-vpcs --region "${AWS_REGION}" \
+    --filters "Name=tag:alpha.eksctl.io/cluster-name,Values=${CLUSTER_NAME}" \
+    --query 'Vpcs[0].VpcId' --output text 2>/dev/null || true)"
+  [[ -z "${vpc_id}" || "${vpc_id}" == "None" ]] && return 0
+  eps="$(aws ec2 describe-vpc-endpoints --region "${AWS_REGION}" \
+    --filters "Name=vpc-id,Values=${vpc_id}" "Name=service-name,Values=com.amazonaws.${AWS_REGION}.s3" \
+    --query 'VpcEndpoints[].VpcEndpointId' --output text 2>/dev/null || true)"
+  if [[ -n "${eps}" ]]; then
+    # shellcheck disable=SC2086
+    aws ec2 delete-vpc-endpoints --region "${AWS_REGION}" --vpc-endpoint-ids ${eps} >/dev/null \
+      && log_info "deleted S3 gateway endpoint(s): ${eps}"
+  fi
+  for sg in $(aws ec2 describe-security-groups --region "${AWS_REGION}" \
+    --filters "Name=vpc-id,Values=${vpc_id}" \
+    --query 'SecurityGroups[?starts_with(GroupName, `k8s-`)].GroupId' --output text 2>/dev/null); do
+    aws ec2 delete-security-group --region "${AWS_REGION}" --group-id "${sg}" 2>/dev/null \
+      && log_info "deleted orphaned LBC SG ${sg}" \
+      || log_warn "could not delete SG ${sg} (still has dependents)"
+  done
+  return 0
+}
+
 # GuardDuty Runtime Monitoring (account-level, not created by these scripts)
 # auto-injects a guardduty-data interface endpoint + SG into the cluster VPC.
 # If left behind they pin the private subnets and the eksctl CFN stack ends
@@ -373,6 +401,7 @@ main() {
     with_step "delete Container Insights log groups" delete_container_insights_log_groups
     with_step "delete IRSA service accounts" delete_iamserviceaccounts
     with_step "delete GuardDuty-managed endpoints (unpin subnets)" delete_guardduty_endpoints
+    with_step "delete out-of-band VPC dependencies (S3 endpoint, LBC SGs)" delete_oob_vpc_dependencies
     with_step "delete EKS cluster" delete_cluster
     with_step "delete demo IAM policies" delete_iam_policies
     with_step "delete Karpenter node role" delete_karpenter_node_role
