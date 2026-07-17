@@ -242,6 +242,50 @@ delete_cluster() {
     --disable-nodegroup-eviction --wait
 }
 
+# GuardDuty Runtime Monitoring (account-level, not created by these scripts)
+# auto-injects a guardduty-data interface endpoint + SG into the cluster VPC.
+# If left behind they pin the private subnets and the eksctl CFN stack ends
+# DELETE_FAILED. Idempotent: no-ops when GuardDuty isn't enabled.
+delete_guardduty_endpoints() {
+  local vpc_id eps sgs deadline n
+  vpc_id="$(aws ec2 describe-vpcs --region "${AWS_REGION}" \
+    --filters "Name=tag:alpha.eksctl.io/cluster-name,Values=${CLUSTER_NAME}" \
+    --query 'Vpcs[0].VpcId' --output text 2>/dev/null || true)"
+  if [[ -z "${vpc_id}" || "${vpc_id}" == "None" ]]; then
+    log_info "no eksctl VPC found for ${CLUSTER_NAME}; skipping GuardDuty cleanup"
+    return 0
+  fi
+  eps="$(aws ec2 describe-vpc-endpoints --region "${AWS_REGION}" \
+    --filters "Name=vpc-id,Values=${vpc_id}" "Name=tag:GuardDutyManaged,Values=true" \
+    --query 'VpcEndpoints[].VpcEndpointId' --output text 2>/dev/null || true)"
+  if [[ -n "${eps}" ]]; then
+    log_info "deleting GuardDuty-managed VPC endpoint(s): ${eps}"
+    # shellcheck disable=SC2086
+    aws ec2 delete-vpc-endpoints --region "${AWS_REGION}" --vpc-endpoint-ids ${eps} >/dev/null
+    # Endpoint ENIs take a few minutes to release; the subnet delete fails
+    # until they do.
+    deadline=$((SECONDS + 420))
+    while ((SECONDS < deadline)); do
+      n="$(aws ec2 describe-network-interfaces --region "${AWS_REGION}" \
+        --filters "Name=vpc-id,Values=${vpc_id}" "Name=description,Values=VPC Endpoint Interface*" \
+        --query 'length(NetworkInterfaces)' --output text 2>/dev/null || echo 0)"
+      [[ "${n}" == "0" ]] && break
+      log_info "waiting for ${n} GuardDuty endpoint ENI(s) to release..."
+      sleep 20
+    done
+  fi
+  sgs="$(aws ec2 describe-security-groups --region "${AWS_REGION}" \
+    --filters "Name=vpc-id,Values=${vpc_id}" "Name=tag:GuardDutyManaged,Values=true" \
+    --query 'SecurityGroups[].GroupId' --output text 2>/dev/null || true)"
+  local sg
+  for sg in ${sgs}; do
+    aws ec2 delete-security-group --region "${AWS_REGION}" --group-id "${sg}" 2>/dev/null \
+      && log_info "deleted GuardDuty-managed SG ${sg}" \
+      || log_warn "could not delete GuardDuty SG ${sg} yet (dependency); eksctl retries the subnets anyway"
+  done
+  return 0
+}
+
 delete_iam_policies() {
   local acct p arn
   acct="$(aws_account_id)"
@@ -328,6 +372,7 @@ main() {
     with_step "uninstall AWS Load Balancer Controller" uninstall_lbc
     with_step "delete Container Insights log groups" delete_container_insights_log_groups
     with_step "delete IRSA service accounts" delete_iamserviceaccounts
+    with_step "delete GuardDuty-managed endpoints (unpin subnets)" delete_guardduty_endpoints
     with_step "delete EKS cluster" delete_cluster
     with_step "delete demo IAM policies" delete_iam_policies
     with_step "delete Karpenter node role" delete_karpenter_node_role
