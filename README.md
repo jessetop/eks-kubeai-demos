@@ -1,5 +1,7 @@
 # EKS KubeAI Demos — Presenter Runbook
 
+> **Presenting?** Start with [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) — say/do/see beats for both demos.
+
 Two script-driven live demos on a single EKS cluster for the KubeAI tech talk:
 
 - **Demo 1 — "Deploy an App on EKS"** (4-minute budget): three-tier app (nginx frontend + FastAPI + Postgres/PVC) deployed live with `kubectl apply -k`.
