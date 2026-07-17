@@ -339,7 +339,7 @@ send_hello_completion() {
   local host payload
   host="$(alb_hostname)"
   [[ -n "${host}" ]] || { log_error "no ALB hostname on demo2-inference or demo2-chat ingress"; return 1; }
-  payload='{"model":"qwen2.5-1.5b-instruct","messages":[{"role":"user","content":"Say hello to the audience in one short sentence."}],"stream":false,"max_tokens":48}'
+  payload='{"model":"qwen2.5-1.5b-instruct","messages":[{"role":"user","content":"Say hello to the audience in one short sentence."}],"stream":true,"max_tokens":48}'
   # Retry: the pod can be Ready slightly before the ALB target flips healthy.
   retry 6 10 -- curl -fsS -m 120 \
     -H 'Content-Type: application/json' \
