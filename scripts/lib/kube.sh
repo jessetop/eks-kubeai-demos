@@ -71,3 +71,14 @@ kube_ingress_host() {
   kubectl get ingress "${ingress}" -n "${ns}" \
     -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true
 }
+
+# Refresh the kubeconfig entry for the demo cluster (warn-only: safe to call
+# when the cluster does not exist yet, e.g. teardown re-runs or fresh boxes).
+kube_ensure_kubeconfig() {
+  if aws eks update-kubeconfig \
+      --name "${CLUSTER_NAME}" --region "${AWS_REGION}" >/dev/null 2>&1; then
+    return 0
+  fi
+  log_warn "could not refresh kubeconfig for ${CLUSTER_NAME} in ${AWS_REGION} (cluster may not exist yet)"
+  return 0
+}

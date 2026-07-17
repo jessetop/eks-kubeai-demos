@@ -10,6 +10,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=scripts/config.sh
 source "${SCRIPT_DIR}/config.sh"
 
+# Fresh boxes (e.g. a new EC2 instance) have no kubeconfig at all.
+kube_ensure_kubeconfig
+
 # Defensive defaults (config.sh is the source of truth for these).
 : "${ECR_REPO_DEMO1_API:=kubeai-demo/demo1-api}"
 : "${IMAGE_TAG:=v1}"

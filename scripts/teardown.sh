@@ -100,6 +100,9 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=scripts/config.sh
 source "${SCRIPT_DIR}/config.sh"
 
+# Fresh boxes (e.g. a new EC2 instance) have no kubeconfig at all.
+kube_ensure_kubeconfig
+
 trap 'log_error "teardown.sh: interrupted"; exit 130' INT
 
 readonly ALB_DELETE_TIMEOUT=300

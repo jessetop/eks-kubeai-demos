@@ -59,6 +59,9 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=scripts/config.sh
 source "${SCRIPT_DIR}/config.sh"
 
+# Fresh boxes (e.g. a new EC2 instance) have no kubeconfig at all.
+kube_ensure_kubeconfig
+
 require::tools curl
 
 trap 'log_error "addons.sh: interrupted"; exit 130' INT

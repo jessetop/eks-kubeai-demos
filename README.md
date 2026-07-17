@@ -88,3 +88,31 @@ Both scopes are safe to re-run (idempotent) and only touch resources tagged `kub
 Fall back to the pre-captured screenshots: `.kiro/specs/eks-kubeai-demos/fallback/FALLBACK.md` maps every demo step to its screenshot. Refresh them after a successful rehearsal with `scripts/fallback.sh capture`.
 
 For any script, `scripts/<name>.sh --help` prints its purpose, sub-commands, required environment, and flags.
+
+## Running from a fresh EC2 instance
+
+The scripts are self-contained once the CLIs exist. On a new instance:
+
+1. **Launch the instance in the SAME AWS account you want the demo in** (the
+   scripts derive account ID, S3 bucket, and ECR registry from the active
+   credentials). t3.medium or larger, x86_64 or arm64, 20 GiB disk, and an
+   instance role with administrator access (eksctl creates IAM roles, VPCs,
+   and CloudFormation stacks). Alternatively `aws configure` with admin keys.
+2. Bootstrap the tools (idempotent):
+   ```bash
+   git clone https://github.com/jessetop/eks-kubeai-demos.git && cd eks-kubeai-demos
+   sudo bash scripts/setup-tools.sh
+   newgrp docker   # or log out/in, only needed before `build` commands
+   ```
+3. Sanity-check identity, then run the normal order:
+   ```bash
+   aws sts get-caller-identity        # confirm the intended account
+   scripts/cluster.sh up
+   scripts/addons.sh up
+   scripts/demo1.sh up                # images/model already in ECR/S3? then no build/upload needed
+   scripts/demo2.sh up && scripts/demo2.sh warm
+   ```
+   `models.sh upload` and the two `build` commands are only needed the first
+   time per account — both target accounts are already populated.
+
+Every script refreshes the kubeconfig itself, so no kubectl setup is needed.
