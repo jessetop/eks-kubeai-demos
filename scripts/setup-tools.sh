@@ -23,13 +23,41 @@ log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # --- distro packages -------------------------------------------------------
+# Only request packages whose COMMAND is actually missing. Blindly asking for
+# `curl` breaks Amazon Linux 2023, whose preinstalled curl-minimal provides
+# the command but conflicts with the full curl package.
+collect_missing() {
+  # args: cmd:package pairs; echoes the packages whose command is absent
+  local spec cmd pkg
+  for spec in "$@"; do
+    cmd="${spec%%:*}"; pkg="${spec#*:}"
+    have "${cmd}" || printf '%s\n' "${pkg}"
+  done
+}
+
 if have dnf; then
-  dnf install -y -q git curl unzip jq tar gzip docker python3-pip >/dev/null
+  mapfile -t PKGS < <(collect_missing git:git curl:curl unzip:unzip jq:jq \
+    tar:tar gzip:gzip docker:docker pip3:python3-pip)
+  if ((${#PKGS[@]})); then
+    log "installing via dnf: ${PKGS[*]}"
+    # --allowerasing lets dnf swap conflicting minimal variants (curl-minimal,
+    # gnupg2-minimal) for the full package when one truly must be installed.
+    dnf install -y -q --allowerasing "${PKGS[@]}" >/dev/null
+  else
+    log "all distro packages already present"
+  fi
   systemctl enable --now docker >/dev/null 2>&1 || true
 elif have apt-get; then
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq git curl unzip jq tar gzip docker.io python3-pip >/dev/null
+  mapfile -t PKGS < <(collect_missing git:git curl:curl unzip:unzip jq:jq \
+    tar:tar gzip:gzip docker:docker.io pip3:python3-pip)
+  if ((${#PKGS[@]})); then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    log "installing via apt: ${PKGS[*]}"
+    apt-get install -y -qq "${PKGS[@]}" >/dev/null
+  else
+    log "all distro packages already present"
+  fi
   systemctl enable --now docker >/dev/null 2>&1 || true
 else
   log "no dnf/apt-get; install git curl unzip jq docker manually"
