@@ -1,0 +1,20 @@
+# demo-manual: no dynamic provisioner — requires a manually created PV (steps 2-4)
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: demo-manual
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: Immediate
+---
+# demo-retain: dynamic EBS provisioning with Retain policy — used in step 5 to
+# show that deleting a PVC leaves the EBS volume behind (orphaned, still billing)
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: demo-retain
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+parameters:
+  type: gp3
+  encrypted: "true"

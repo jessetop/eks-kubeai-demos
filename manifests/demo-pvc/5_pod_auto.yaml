@@ -1,0 +1,49 @@
+# Dynamic provisioning demo — EBS volume is created automatically, no PV manifest needed.
+#
+# This uses demo-retain (reclaimPolicy: Retain) so that when we delete the PVC
+# the EBS volume is NOT deleted — it becomes orphaned and keeps billing.
+#
+# Demo flow:
+#   kubectl apply -f 5_pod_auto.yaml        # EBS volume auto-provisions
+#   kubectl get pvc demo-pvc-auto           # watch it go Bound
+#   kubectl get pod demo-pod-auto           # watch it go Running
+#
+#   kubectl delete pod demo-pod-auto
+#   kubectl delete pvc demo-pvc-auto
+#   # Go to EC2 → Volumes in console — the EBS volume is still there (orphaned)
+#   aws ec2 describe-volumes \
+#     --filters "Name=tag:kubernetes.io/created-for/pvc/name,Values=demo-pvc-auto" \
+#     --profile lpl
+#
+# Bonus — to show that a default StorageClass removes the need to specify storageClassName,
+# run these first and then remove storageClassName from the PVC below:
+#   kubectl patch storageclass gp2 -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"false"}}}'
+#   kubectl patch storageclass gp3 -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: demo-pvc-auto
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: demo-retain
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: demo-pod-auto
+spec:
+  containers:
+    - name: app
+      image: nginx
+      volumeMounts:
+        - name: demo-storage
+          mountPath: /data
+  volumes:
+    - name: demo-storage
+      persistentVolumeClaim:
+        claimName: demo-pvc-auto
